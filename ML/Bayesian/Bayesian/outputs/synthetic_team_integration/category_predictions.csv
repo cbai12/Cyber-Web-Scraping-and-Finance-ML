@@ -1,0 +1,10 @@
+category,status,n,prior_median,n_exact,n_bounded,ess,p50,p95,p99,mle_p50,mle_p95,mle_p99
+Business Interruption,insufficient observations,0,,,,,,,,,,
+Incident Response,exploratory,3,30000.0,3.0,0.0,200000.00000000015,128402.2898793416,608943.1505990137,1352844.511078009,144224.95703074074,230226.41276992697,279453.4366195935
+Incident Response,exploratory,3,150000.0,3.0,0.0,200000.00000000015,145284.25639847052,626648.3453821654,1326072.8288211122,144224.95703074074,230226.41276992697,279453.4366195935
+Incident Response,exploratory,3,750000.0,3.0,0.0,200000.00000000015,164482.09434196813,787422.30283562,1757817.5048000545,144224.95703074074,230226.41276992697,279453.4366195935
+Bricking,insufficient observations,0,,,,,,,,,,
+Privacy Liability,insufficient observations,0,,,,,,,,,,
+PCI DSS,insufficient observations,0,,,,,,,,,,
+Malicious System Failure,insufficient observations,0,,,,,,,,,,
+Ransomware,insufficient observations,0,,,,,,,,,,

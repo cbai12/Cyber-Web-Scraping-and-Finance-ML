@@ -1,0 +1,36 @@
+test_cap (test_extended.Extended.test_cap) ... ok
+test_extract (test_extended.Extended.test_extract) ... ok
+test_monotone (test_extended.Extended.test_monotone) ... ok
+test_no_claim (test_extended.Extended.test_no_claim) ... ok
+test_posterior (test_extended.Extended.test_posterior) ... ok
+test_zero_frequency (test_extended.Extended.test_zero_frequency) ... ok
+test_bounds (test_pipeline.Tests.test_bounds) ... ok
+test_duplicate (test_pipeline.Tests.test_duplicate) ... ok
+test_fine (test_pipeline.Tests.test_fine) ... ok
+test_foreign (test_pipeline.Tests.test_foreign) ... ok
+test_invalid_model (test_pipeline.Tests.test_invalid_model) ... ok
+test_missing (test_pipeline.Tests.test_missing) ... ok
+test_model (test_pipeline.Tests.test_model) ... ok
+test_negative (test_pipeline.Tests.test_negative) ... ok
+test_zero (test_pipeline.Tests.test_zero) ... ok
+test_bipa (test_regulatory.TestRegulatory.test_bipa) ... ok
+test_ccpa (test_regulatory.TestRegulatory.test_ccpa) ... ok
+test_ftc (test_regulatory.TestRegulatory.test_ftc) ... ok
+test_hipaa (test_regulatory.TestRegulatory.test_hipaa) ... ok
+test_invalid (test_regulatory.TestRegulatory.test_invalid) ... ok
+test_occ (test_regulatory.TestRegulatory.test_occ) ... ok
+test_accept (test_team_adapter.TeamTests.test_accept) ... ok
+test_bound (test_team_adapter.TeamTests.test_bound) ... ok
+test_censored (test_team_adapter.TeamTests.test_censored) ... ok
+test_currency (test_team_adapter.TeamTests.test_currency) ... ok
+test_exact (test_team_adapter.TeamTests.test_exact) ... ok
+test_missing (test_team_adapter.TeamTests.test_missing) ... ok
+test_revenue (test_team_adapter.TeamTests.test_revenue) ... ok
+test_stale (test_team_adapter.TeamTests.test_stale) ... ok
+test_unapproved_exact (test_team_adapter.TeamTests.test_unapproved_exact) ... ok
+test_unverified (test_team_adapter.TeamTests.test_unverified) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 0.342s
+
+OK

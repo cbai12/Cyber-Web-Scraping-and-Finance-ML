@@ -1,0 +1,36 @@
+test_cap (tests.test_extended.Extended.test_cap) ... ok
+test_extract (tests.test_extended.Extended.test_extract) ... ok
+test_monotone (tests.test_extended.Extended.test_monotone) ... ok
+test_no_claim (tests.test_extended.Extended.test_no_claim) ... ok
+test_posterior (tests.test_extended.Extended.test_posterior) ... ok
+test_zero_frequency (tests.test_extended.Extended.test_zero_frequency) ... ok
+test_bounds (tests.test_pipeline.Tests.test_bounds) ... ok
+test_duplicate (tests.test_pipeline.Tests.test_duplicate) ... ok
+test_fine (tests.test_pipeline.Tests.test_fine) ... ok
+test_foreign (tests.test_pipeline.Tests.test_foreign) ... ok
+test_invalid_model (tests.test_pipeline.Tests.test_invalid_model) ... ok
+test_missing (tests.test_pipeline.Tests.test_missing) ... ok
+test_model (tests.test_pipeline.Tests.test_model) ... ok
+test_negative (tests.test_pipeline.Tests.test_negative) ... ok
+test_zero (tests.test_pipeline.Tests.test_zero) ... ok
+test_bipa (tests.test_regulatory.TestRegulatory.test_bipa) ... ok
+test_ccpa (tests.test_regulatory.TestRegulatory.test_ccpa) ... ok
+test_ftc (tests.test_regulatory.TestRegulatory.test_ftc) ... ok
+test_hipaa (tests.test_regulatory.TestRegulatory.test_hipaa) ... ok
+test_invalid (tests.test_regulatory.TestRegulatory.test_invalid) ... ok
+test_occ (tests.test_regulatory.TestRegulatory.test_occ) ... ok
+test_accept (tests.test_team_adapter.TeamTests.test_accept) ... ok
+test_bound (tests.test_team_adapter.TeamTests.test_bound) ... ok
+test_censored (tests.test_team_adapter.TeamTests.test_censored) ... ok
+test_currency (tests.test_team_adapter.TeamTests.test_currency) ... ok
+test_exact (tests.test_team_adapter.TeamTests.test_exact) ... ok
+test_missing (tests.test_team_adapter.TeamTests.test_missing) ... ok
+test_revenue (tests.test_team_adapter.TeamTests.test_revenue) ... ok
+test_stale (tests.test_team_adapter.TeamTests.test_stale) ... ok
+test_unapproved_exact (tests.test_team_adapter.TeamTests.test_unapproved_exact) ... ok
+test_unverified (tests.test_team_adapter.TeamTests.test_unverified) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 0.358s
+
+OK

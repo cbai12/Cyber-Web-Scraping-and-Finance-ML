@@ -1,0 +1,48 @@
+,,,ADVISEN|ZYWAVE DATA FIELD,DEFINITION
+,Incident Response,Forensic Costs,,
+,,,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk
+,,,RESPONSE_COST_QUALIFIER,Modifies the RESPONSE_COST
+,,,RESPONSE_COST_COMPONENT,Describes the type(s) of action or initiatives included in the RESPONSE COST AMOUNT
+,,Legal Costs,,
+,,,FINANCIAL_DAMAGES_AMT,"The financial loss suffered by the plaintiff, or by the company, as a result of the incident"
+,,,PLAINTIFF_LEGAL_FEES_EXPENSES,"The amount spent by the plaintiff in prosecuting the case, for lawyers, law firms, legal representation, and other related expenses"
+,,,PLAINTIFF_FEES_HANDLING,If there is indication that the plaintiff's legal fees are included in the settlement amount (below)
+,,Notification Costs,,
+,,,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk
+,,,RESPONSE_COST_QUALIFIER,Modifies the RESPONSE_COST
+,,,RESPONSE_COST_COMPONENT,Describes the type(s) of action or initiatives included in the RESPONSE COST AMOUNT
+,,Crisis Management Costs,,
+,,,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk
+,,,RESPONSE_COST_QUALIFIER,Modifies the RESPONSE_COST
+,,,RESPONSE_COST_COMPONENT,Describes the type(s) of action or initiatives included in the RESPONSE COST AMOUNT
+,Cyber Extortion & Ransomware,,,
+,,,EXTORTION_AMOUNT,The amount of money or monetary value of property being demanded by perpetrator
+,,,EXTORTION_AMOUNT_QUALIFIER,Modifies the EXTORTION_AMOUNT
+,Business Email Compromise with Fraudulent Wire Transfer,Funds Transfer Fraud,FINANCIAL_DAMAGES_AMT,"The financial loss suffered by the plaintiff, or by the company, as a result of the incident"
+,Business Interruption,Business Income Loss - Security Failure,,
+,,,LOSS_OF_BUSINESS_INCOME_AMT,"Paid to plaintiff, or expense borne by company, for lost sales or revenue"
+,,,ORIGINAL_LOSS_START_DATE,The date on which a cyber incident began
+,,,ORIG_LOSS_START_DATE_QUALIFIER,Modifies the ORIGINAL_LOSS_START_DATE
+,,,ORIGINAL_LOSS_END_DATE,The date on which a cyber incident ended
+,,,ORIG_LOSS_END_DATE_QUALIFIER,Modifies the ORIGINAL_LOSS_END_DATE
+,,Dependent Business Income Loss - Security Failure,,
+,,,LOSS_OF_BUSINESS_INCOME_AMT,"Paid to plaintiff, or expense borne by company, for lost sales or revenue"
+,,,ORIGINAL_LOSS_START_DATE,The date on which a cyber incident began
+,,,ORIG_LOSS_START_DATE_QUALIFIER,Modifies the ORIGINAL_LOSS_START_DATE
+,,,ORIGINAL_LOSS_END_DATE,The date on which a cyber incident ended2
+,,,ORIG_LOSS_END_DATE_QUALIFIER,Modifies the ORIGINAL_LOSS_END_DATE
+,,Business Income Loss - System Failure,LOSS_OF_BUSINESS_INCOME_AMT,"Paid to plaintiff, or expense borne by company, for lost sales or revenue"
+,,Dependent Business Income Loss - System Failure,,
+,,Mitigation Costs & Extra Expenses,,
+,Liability (Option 1),Security Liability,,
+,,Privacy Liability,,
+,,,FINANCIAL_DAMAGES_AMT,"The financial loss suffered by the plaintiff, or by the company, as a result of the incident4"
+,,,PLAINTIFF_LEGAL_FEES_EXPENSES,"The amount spent by the plaintiff in prosecuting the case, for lawyers, law firms, legal representation, and other related expenses4"
+,,,PLAINTIFF_FEES_HANDLING,If there is indication that the plaintiff's legal fees are included in the settlement amount (below)
+,,Media Liability,,
+,,Regulatory Proceedings,,
+,,,OTHER_FINES_PENALTIES,Fines or penalties paid by the company as a result of the case
+,Reputational Recovery,Crisis Management,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk
+,,PR Costs,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk
+,Digital Asset Replacement Costs,,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk
+,Hardware Replacement Costs (often excluded),,RESPONSE_COST_AMOUNT,Total amount an organization spent to remedy the damage caused by the event and/or the amount they spent to reduce future risk

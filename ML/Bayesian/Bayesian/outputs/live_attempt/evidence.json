@@ -1,0 +1,6 @@
+[
+  {
+    "url": "https://www.hhs.gov/press-room/hhs-hipaa-comstar-agreement.html",
+    "error": "HTTPSConnectionPool(host='www.hhs.gov', port=443): Max retries exceeded with url: /press-room/hhs-hipaa-comstar-agreement.html (Caused by NameResolutionError(\"HTTPSConnection(host='www.hhs.gov', port=443): Failed to resolve 'www.hhs.gov' ([Errno -3] Temporary failure in name resolution)\"))"
+  }
+]

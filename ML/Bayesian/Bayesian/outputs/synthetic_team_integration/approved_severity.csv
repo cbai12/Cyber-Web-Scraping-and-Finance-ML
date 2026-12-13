@@ -1,0 +1,4 @@
+incident_id,category,amount,operator,observation_id,company_name,revenue
+6b043e44c15d3e2aa045b2d3,Incident Response,100000.0,=,311ec9bb54f64e2c0cc0be52c7c9fc2f,Synthetic 0,50000000.0
+9caf75691f4acc8afb61af35,Incident Response,150000.0,=,6af9c32db5215265ebef54b8325bf8d3,Synthetic 1,50000000.0
+c9df0ac39dbeff17fa8da69a,Incident Response,200000.0,=,ea590cc729bf26c5d0bbc7852cacef7f,Synthetic 2,50000000.0
