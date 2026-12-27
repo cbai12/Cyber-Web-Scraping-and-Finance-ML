@@ -7,6 +7,10 @@ database is the source of truth; exports can be regenerated at any time.
 ## What the pipeline does
 
 - Fetches the California Attorney General's public breach-list CSV.
+- Finds cyber incidents in SEC filings (8-K Item 1.05 / 8.01 / 7.01, and 10-K /
+  10-Q incident-cost disclosures) through EDGAR full-text search, then looks up
+  company data and follow-up costs only for those companies. See
+  [SEC cyber incident collector](docs/sec_cyber_collector.md).
 - Fetches SEC submissions and Company Facts for explicitly configured CIKs, then
   screens recent 8-K, 10-Q, and 10-K filings for cyber-related financial evidence.
 - Preserves raw source records and versions in SQLite, and avoids duplicate
@@ -138,6 +142,13 @@ Default taxonomy: `config/taxonomy_mapping.csv`
 - `incident_sources.csv`: source IDs, source URLs, content hashes, and fetch times.
 - `loss_observations.csv`: machine-readable copy of the full observation table.
 - `review_queue.csv`: ambiguous or low-confidence observations requiring review.
+- `cyber_incident_template.csv` / `cyber_incident_template.xlsx`: the research
+  template, one row per incident, columns A-Z (company, NAICS sector, address,
+  revenue, employees, records, cost columns, incident date, attack type, source
+  URLs, `Meets Scraper Filters?`), plus helper column AA (incident ID). Cost
+  values are unverified extractions; check them against the evidence file.
+- `incident_cost_evidence.csv`: every extracted dollar amount with its filing,
+  suggested template column, and source sentence.
 - `model_input_wide.csv`: one incident per row, X firmographics plus approved
   current Y loss totals. `needs_review`, bounds, and older cumulative snapshots are
   excluded from model-ready totals.
@@ -198,7 +209,9 @@ silently treated as model variables.
 
 ## Source registry status
 
-The California AG CSV and the SEC CIK-based collector are enabled. HHS OCR, Privacy
+The California AG CSV, the SEC cyber incident collector, and the SEC CIK-based
+collector are enabled (both SEC collectors need `SEC_USER_AGENT`; the CIK-based one
+is skipped until CIKs are configured). HHS OCR, Privacy
 Rights Clearinghouse, VCDB, ransomware feeds, European DPAs, CISA, and Wikipedia
 remain disabled because their schemas, access terms, redistribution permissions,
 or tested adapters are not yet cleared. An enabled source without a collector is an

@@ -12,6 +12,7 @@ from openpyxl.styles import Font, PatternFill
 
 from .taxonomy import Taxonomy
 from .feature_schema import COMPANY_FEATURE_COLUMNS, COMPANY_FEATURE_KEYS
+from .template_export import export_template
 
 LOSS_OBSERVATION_COLUMNS = (
     "Observation ID",
@@ -86,6 +87,7 @@ def export_all(
     taxonomy = Taxonomy.from_csv(taxonomy_path)
     exported.append(_export_model_wide(connection, output / "model_input_wide.csv", taxonomy))
     connection.close()
+    exported.extend(export_template(database_path, output))
     return exported
 
 
