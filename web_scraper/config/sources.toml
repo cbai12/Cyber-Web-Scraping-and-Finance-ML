@@ -87,6 +87,86 @@ ciks = []
 lookback_days = 30
 
 [[sources]]
+# Incident-first SEC collector: finds 8-K Item 1.05 / 8.01 / 7.01 cyber incident
+# disclosures and 10-K / 10-Q incident-cost disclosures via EDGAR full-text
+# search, then looks up company data only for those companies.
+# See docs/sec_cyber_collector.md. Needs SEC_USER_AGENT.
+key = "sec_cyber_incidents"
+name = "SEC EDGAR Cyber Incident Disclosures (8-K Item 1.05, 10-K, 10-Q)"
+landing_url = "https://www.sec.gov/edgar/search/"
+role = "incident_and_financial_disclosure"
+implementation_status = "implemented_requires_sec_user_agent"
+enabled = true
+collector = "sec_cyber_incidents"
+# Team decision (Dec 18, 2026): incidents from 2016 on. Set an earlier date to
+# also collect older (low-priority) incidents. end_date defaults to today.
+start_date = "2016-01-01"
+# end_date = "2026-12-31"
+# Follow-up 10-Q / 10-K filings read after each incident (for cost amounts).
+followup_months = 24
+max_followup_filings = 10
+# "in_scope": follow-ups only for companies whose filter result is Yes or Unknown
+# (revenue $10mn-$100mn, USA). "all": every incident. "none": skip follow-ups.
+followup_scope = "in_scope"
+# Archived filing documents never change and are cached here between runs.
+window_months = 12
+# true: check company size and location first and skip filings of companies that
+# cannot pass the revenue / USA filter (much faster). false: keep every company.
+in_scope_only = true
+cache_dir = "data/raw/sec_cache"
+# Full-text search phrases. 8-K queries are kept only for Items 1.05 / 8.01 / 7.01
+# and only when the text narrates an actual incident.
+incident_queries = [
+  '"Material Cybersecurity Incidents"',
+  '"cybersecurity incident"',
+  '"cyber incident"',
+  '"cyberattack"',
+  '"cyber attack"',
+  '"ransomware"',
+  '"data security incident"',
+  '"network security incident"',
+]
+periodic_queries = [
+  '"we experienced a ransomware attack"',
+  '"we experienced a cybersecurity incident"',
+  '"we experienced a cyber incident"',
+  '"we experienced a cyberattack"',
+  '"we experienced a cyber attack"',
+  '"we experienced a data security incident"',
+  '"the company experienced a ransomware attack"',
+  '"the company experienced a cybersecurity incident"',
+  '"the company experienced a cyber incident"',
+  '"the company experienced a cyberattack"',
+  '"the company experienced a data security incident"',
+  '"we were the victim of a ransomware attack"',
+  '"the company was the victim of a ransomware attack"',
+  '"we detected a cybersecurity incident"',
+  '"the company detected a cybersecurity incident"',
+  '"we were the subject of a ransomware attack"',
+  '"business email compromise fraud"',
+  '"costs related to the cyberattack"',
+  '"related to the cyber attack"',
+  '"related to the data breach"',
+  '"related to the data security incident"',
+  '"related to the cybersecurity incident"',
+  '"related to the cyber incident"',
+  '"related to the ransomware attack"',
+  '"in connection with the cybersecurity incident"',
+  '"associated with the cybersecurity incident"',
+  '"as a result of the cybersecurity incident"',
+]
+
+[[sources]]
+key = "state_attorneys_general"
+name = "California Attorney General Data Breach List"
+landing_url = "https://www.oag.ca.gov/privacy/databreach/list"
+role = "incident_metadata_and_notice_documents"
+implementation_status = "implemented"
+enabled = true
+collector = "california_ag_csv"
+data_url = "https://www.oag.ca.gov/privacy/databreach/list-export"
+
+[[sources]]
 key = "vcdb"
 name = "VERIS Community Database"
 landing_url = "https://github.com/vz-risk/VCDB"

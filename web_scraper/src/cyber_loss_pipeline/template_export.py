@@ -1,391 +1,310 @@
-"""Write the Professor's Scrape Template: one row per incident, columns A-Z.
+"""Export the research template: one row per incident, columns A-Z.
 
-Source of truth stays the SQLite ledger (one row per $ observation). This
-module only *summarises* it:
+Columns follow the "Field definitions" on the Filter Criteria tab. Collectors
+can supply values in two optional keys of a source record:
 
-    loss_observations (many rows per incident)
-        -> template column via taxonomy (M..T)
-        -> sum per incident and column
-        -> V = sum of M..R and T (Excel formula)
+* ``template_fields``: column keys from ``TEMPLATE_COLUMNS`` (company, address,
+  revenue, records, incident date, attack type, ...). For each incident the
+  earliest source record that has a value wins (normally the incident 8-K).
+* ``cost_candidates``: extracted dollar amounts with a ``template_field``.
 
-An amount is counted in a cost column only when all of these hold:
-* it is classified (auto-classified by the taxonomy or approved in review),
-* its category maps to a template column,
-* it is an exact amount (operator "="), in USD, and the latest snapshot,
-* for fines (column R): the regulation is named (column S).
-Everything else is shown in "Amounts Not Yet Counted ($)" with the reason, so
-nothing is silently added or silently lost.
+Incidents from sources without these keys (e.g. California AG) still get a row
+from the ``incidents`` table: company, incident date, records and source URL.
 
-Output workbook (data/processed/incident_template.xlsx):
-* "Scrape Template": only incidents with Z = Yes (the deliverable).
-* "All Incidents":   every incident, with Z = Yes / No / Unknown and why.
-* "Cost Mapping":    the wording -> column table used to classify amounts.
-* "How to Read":     short explanation of the rules above.
+Cost columns (M-T) are a conservative, unverified reading of the filings:
+* upper bounds ("less than $X") are not used;
+* incurred amounts are preferred over estimates;
+* for each cost type, the latest "to date" (cumulative) figure is used if there
+  is one, otherwise the largest single figure (never a sum across filings, so a
+  cost repeated in several 10-Qs is not double counted);
+* amounts that name several cost types go to Other Costs (T) with a description;
+* an unallocated total larger than the itemized costs adds the remainder to T.
+Every candidate, used or not, is listed in ``incident_cost_evidence.csv``
+so a reviewer can check it against the filing.
 """
+
 from __future__ import annotations
 
+import csv
 import json
-import re
 import sqlite3
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font, PatternFill
 
-from .filters import YES, FilterRules, usa_status
-from .industries import sector_for_naics
-from .storage import incident_company_features, latest_company_features
-from .taxonomy import Taxonomy
-from .walkthrough import write_walkthrough
+from .filters import meets_scraper_filters
 
 TEMPLATE_COLUMNS = (
-    ("A", "Company Name"),
-    ("B", "Industry (select)"),
-    ("C", "NAICS Code"),
-    ("D", "Registered Address"),
-    ("E", "State (2-letter)"),
-    ("F", "Country"),
-    ("G", "Annual Revenue ($)"),
-    ("H", "# of Employees"),
-    ("I", "Total Data Records Stored"),
-    ("J", "Types of Records Stored (PII / PCI / PHI)"),
-    ("K", "Total Records Hacked / Exposed / Stolen"),
-    ("L", "Types of Records Exposed (PII / PCI / PHI)"),
-    ("M", "Business Interruption Cost ($)"),
-    ("N", "Legal Costs ($)"),
-    ("O", "Forensic Costs ($)"),
-    ("P", "PR & Communication Costs ($)"),
-    ("Q", "Hardware Replacement & Repair Costs ($)"),
-    ("R", "Fines & Penalties Paid ($)"),
-    ("S", "Regulation(s) Fined Under (e.g. GDPR, NYDFS)"),
-    ("T", "Other Costs ($) (per Coverage Cost Mapping)"),
-    ("U", "Other Costs: Description"),
-    ("V", "Total Known Incident Cost ($)"),
-    ("W", "Incident Date"),
-    ("X", "Attack Type"),
-    ("Y", "Source URL(s)"),
-    ("Z", "Meets Scraper Filters?"),
+    ("A", "Company Name", "company_name"),
+    ("B", "Industry (select)", "industry"),
+    ("C", "NAICS Code", "naics_code"),
+    ("D", "Registered Address", "registered_address"),
+    ("E", "State (2-letter)", "state"),
+    ("F", "Country", "country"),
+    ("G", "Annual Revenue ($)", "annual_revenue"),
+    ("H", "# of Employees", "employees"),
+    ("I", "Total Data Records Stored", "total_records_stored"),
+    ("J", "Types of Records Stored (PII / PCI / PHI)", "types_records_stored"),
+    ("K", "Total Records Hacked / Exposed / Stolen", "records_exposed"),
+    ("L", "Types of Records Exposed (PII / PCI / PHI)", "types_records_exposed"),
+    ("M", "Business Interruption Cost ($)", "business_interruption_cost"),
+    ("N", "Legal Costs ($)", "legal_costs"),
+    ("O", "Forensic Costs ($)", "forensic_costs"),
+    ("P", "PR & Communication Costs ($)", "pr_communication_costs"),
+    ("Q", "Hardware Replacement & Repair Costs ($)", "hardware_costs"),
+    ("R", "Fines & Penalties Paid ($)", "fines_penalties"),
+    ("S", "Regulation(s) Fined Under (e.g. GDPR, NYDFS)", "regulations_fined_under"),
+    ("T", "Other Costs ($) (per Coverage Cost Mapping)", "other_costs"),
+    ("U", "Other Costs: Description", "other_costs_description"),
+    ("V", "Total Known Incident Cost ($)", "total_known_cost"),
+    ("W", "Incident Date", "incident_date"),
+    ("X", "Attack Type", "attack_type"),
+    ("Y", "Source URL(s)", "source_urls"),
+    ("Z", "Meets Scraper Filters?", "meets_scraper_filters"),
+    # Helper column (outside A-Z) to join rows to the evidence file.
+    ("AA", "Pipeline Incident ID", "incident_id"),
 )
-EXTRA_COLUMNS = (
-    "Incident ID",
-    "Filter Detail",
-    "Amounts Not Yet Counted ($)",
-    "Why Not Counted",
-    "Sources",
+TEMPLATE_KEYS = tuple(key for _, _, key in TEMPLATE_COLUMNS)
+_LETTER = {key: letter for letter, _, key in TEMPLATE_COLUMNS}
+_HEADER = {key: header for _, header, key in TEMPLATE_COLUMNS}
+SPECIFIC_COST_FIELDS = (
+    "business_interruption_cost", "legal_costs", "forensic_costs",
+    "pr_communication_costs", "hardware_costs", "fines_penalties",
 )
-COST_LETTERS = ("M", "N", "O", "P", "Q", "R", "T")
-MONEY_LETTERS = set(COST_LETTERS) | {"G", "V"}
-COUNT_LETTERS = {"H", "I", "K"}
-COLUMN_NAMES = dict(TEMPLATE_COLUMNS)
-
-_DATA_TYPE_HINTS = (
-    ("PHI", ("phi", "health", "medical", "patient", "diagnos", "treatment", "insurance id")),
-    ("PCI", ("pci", "card", "payment", "cvv")),
-    ("PII", ("pii", "ssn", "social security", "name", "address", "driver", "passport", "email",
-             "date of birth", "dob", "account", "personal")),
+NUMERIC_KEYS = {
+    "annual_revenue", "employees", "total_records_stored", "records_exposed",
+    *SPECIFIC_COST_FIELDS, "other_costs", "total_known_cost",
+}
+EVIDENCE_COLUMNS = (
+    "Incident ID", "Company", "Incident Date", "Form", "Filed", "Source URL",
+    "Suggested Column", "Cost Type", "Amount", "Operator", "Amount Type",
+    "Cumulative?", "Net of Insurance?", "Used in Template?", "Evidence Text",
 )
+_FILTER_ORDER = {"Yes": 0, "Unknown": 1, "No": 2}
 
 
-def export_incident_template(
-    connection: sqlite3.Connection,
-    path: Path,
-    taxonomy: Taxonomy,
-    filters: FilterRules,
-) -> Path:
-    rows = build_template_rows(connection, taxonomy, filters)
-    workbook = Workbook()
-    qualifying = workbook.active
-    qualifying.title = "Scrape Template"
-    _write_rows(qualifying, [row for row in rows if row["Z"] == YES])
-    write_walkthrough(workbook.create_sheet("Walkthrough", 1), connection, rows, taxonomy, filters)
-    _write_rows(workbook.create_sheet("All Incidents"), rows)
-    _write_cost_mapping(workbook.create_sheet("Cost Mapping"), taxonomy)
-    _write_how_to_read(workbook.create_sheet("How to Read"), filters)
-    workbook.save(path)
-    return path
-
-
-def build_template_rows(
-    connection: sqlite3.Connection,
-    taxonomy: Taxonomy,
-    filters: FilterRules,
-) -> list[dict[str, object]]:
+def build_template(connection: sqlite3.Connection) -> tuple[list[dict], list[dict]]:
     connection.row_factory = sqlite3.Row
-    features_by_company = latest_company_features(connection)
-    features_by_incident = incident_company_features(connection)
-
     sources: dict[str, list[sqlite3.Row]] = defaultdict(list)
     for row in connection.execute(
         """
-        SELECT incident_id, source_name, source_url, individuals_affected,
-               attack_type, data_types_exposed, published_date
+        SELECT incident_id, source_name, source_record_id, source_url, published_date,
+               individuals_affected, raw_json
         FROM incident_sources
-        ORDER BY published_date, source_name
+        ORDER BY COALESCE(published_date, '9999'), source_record_id
         """
     ):
         sources[row["incident_id"]].append(row)
 
-    costs: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
-    regulations: dict[str, list[str]] = defaultdict(list)
-    other_descriptions: dict[str, list[str]] = defaultdict(list)
-    not_counted: dict[str, Decimal] = defaultdict(Decimal)
-    not_counted_reasons: dict[str, list[str]] = defaultdict(list)
-    for loss in connection.execute(
-        """
-        SELECT l.incident_id, l.amount, l.currency, l.category, l.subcategory,
-               l.reported_term, l.operator, l.current_snapshot, l.review_status,
-               l.regulation,
-               (SELECT MIN(q.reason) FROM review_queue q
-                WHERE q.observation_id = l.observation_id AND q.status = 'open') AS review_reason
-        FROM loss_observations l
-        """
-    ):
-        if loss["review_status"] == "rejected" or not loss["current_snapshot"]:
-            continue
-        incident_id = loss["incident_id"]
-        column = taxonomy.template_column(loss["category"], loss["subcategory"])
-        currency = (loss["currency"] or "USD").upper()
-        reason = not_counted_reason(loss, column)
-        if reason is not None:
-            if loss["amount"] is not None and currency == "USD":
-                not_counted[incident_id] += Decimal(loss["amount"])
-            _add_unique(not_counted_reasons[incident_id], f"{loss['reported_term']} -> {reason}")
-            continue
-        costs[incident_id][column] += Decimal(loss["amount"])
-        if column == "R":
-            _add_unique(regulations[incident_id], loss["regulation"])
-        if column == "T":
-            _add_unique(
-                other_descriptions[incident_id],
-                loss["subcategory"] or loss["category"] or loss["reported_term"],
-            )
-
-    rows = []
+    rows: list[dict] = []
+    evidence: list[dict] = []
     for incident in connection.execute(
-        """
-        SELECT incident_id, company_name, company_key, incident_date, incident_type
-        FROM incidents
-        ORDER BY company_name, incident_date, incident_id
-        """
+        "SELECT incident_id, company_name, incident_date FROM incidents"
     ):
         incident_id = incident["incident_id"]
-        features = {
-            **features_by_company.get(incident["company_key"], {}),
-            **features_by_incident.get(incident_id, {}),
-        }
-        incident_sources = sources.get(incident_id, [])
-        result = filters.evaluate(features, incident["incident_date"])
+        fields: dict[str, object] = {}
+        candidates: list[dict] = []
+        urls: list[str] = []
+        affected: list[int] = []
+        for source in sources.get(incident_id, []):
+            raw = json.loads(source["raw_json"] or "{}")
+            for key, value in (raw.get("template_fields") or {}).items():
+                if key in TEMPLATE_KEYS and value not in (None, "") and key not in fields:
+                    fields[key] = value
+            candidates.extend(raw.get("cost_candidates") or [])
+            if source["source_url"] not in urls:
+                urls.append(source["source_url"])
+            if source["individuals_affected"]:
+                affected.append(int(source["individuals_affected"]))
 
-        naics = str(features.get("naics_code") or "").strip()
-        sector = sector_for_naics(naics)
-        country_is_usa = usa_status(features.get("country"), features.get("state_or_province"))
-        state = str(features.get("state_or_province") or "").strip()
+        fields.setdefault("company_name", incident["company_name"])
+        if incident["incident_date"]:
+            fields.setdefault("incident_date", incident["incident_date"])
+        if affected:
+            fields.setdefault("records_exposed", max(affected))
+        fields["source_urls"] = "; ".join(urls)
+        fields["incident_id"] = incident_id
 
-        row: dict[str, object] = {
-            "A": incident["company_name"],
-            "B": sector[1] if sector else _text(features.get("industry")),
-            "C": naics or None,
-            "D": _text(features.get("registered_address") or features.get("location")),
-            "E": state.upper() if len(state) == 2 else (state or None),
-            "F": "USA" if country_is_usa else _text(features.get("country")),
-            "G": _number(features.get("revenue")),
-            "H": _number(features.get("employees")),
-            "I": _number(features.get("records_stored_total")),
-            "J": _stored_types(features),
-            "K": _max_affected(incident_sources),
-            "L": normalize_data_types(*(source["data_types_exposed"] for source in incident_sources)),
-            "S": ", ".join(regulations[incident_id]) or None,
-            "U": ", ".join(other_descriptions[incident_id]) or None,
-            "W": incident["incident_date"],
-            "X": next((source["attack_type"] for source in incident_sources if source["attack_type"]), None),
-            "Y": "\n".join(dict.fromkeys(source["source_url"] for source in incident_sources)) or None,
-            "Z": result.status,
-            "Incident ID": incident_id,
-            "Filter Detail": result.detail,
-            "Amounts Not Yet Counted ($)": not_counted.get(incident_id),
-            "Why Not Counted": "\n".join(not_counted_reasons[incident_id]) or None,
-            "Sources": ", ".join(dict.fromkeys(source["source_name"] for source in incident_sources)),
-        }
-        for letter in COST_LETTERS:
-            row[letter] = costs[incident_id].get(letter)
-        rows.append(row)
-    # Yes first, then No, then Unknown; inside each, the most complete rows first.
-    status_order = {YES: 0, "No": 1, "Unknown": 2}
-    letters = [letter for letter, _ in TEMPLATE_COLUMNS if letter not in {"V", "Z"}]
-    rows.sort(
-        key=lambda row: (
-            status_order.get(row["Z"], 3),
-            -sum(row.get(letter) not in (None, "") for letter in letters),
-            str(row["A"]).casefold(),
+        costs, description, used = select_costs(candidates)
+        fields.update(costs)
+        if description:
+            fields["other_costs_description"] = description
+        if costs:
+            fields["total_known_cost"] = sum(costs.values(), Decimal("0"))
+        if fields.get("meets_scraper_filters") not in _FILTER_ORDER:
+            fields["meets_scraper_filters"] = meets_scraper_filters(
+                fields.get("annual_revenue"), fields.get("country")
+            )
+        rows.append(fields)
+
+        for index, candidate in enumerate(candidates):
+            field = candidate.get("template_field")
+            evidence.append(
+                {
+                    "Incident ID": incident_id,
+                    "Company": fields.get("company_name"),
+                    "Incident Date": fields.get("incident_date"),
+                    "Form": candidate.get("form"),
+                    "Filed": candidate.get("filed"),
+                    "Source URL": candidate.get("source_url"),
+                    "Suggested Column": f"{_LETTER[field]} {_HEADER[field]}" if field else "(not a cost)",
+                    "Cost Type": candidate.get("cost_label") or candidate.get("cost_type"),
+                    "Amount": candidate.get("amount"),
+                    "Operator": candidate.get("operator"),
+                    "Amount Type": candidate.get("amount_type"),
+                    "Cumulative?": "Yes" if candidate.get("cumulative") else "No",
+                    "Net of Insurance?": "Yes" if candidate.get("net_of_insurance") else "No",
+                    "Used in Template?": "Yes" if index in used else "No",
+                    "Evidence Text": candidate.get("evidence_text"),
+                }
+            )
+
+    # Yes first, then Unknown, then No; newest incidents first within each group.
+    return _newest_first_within_groups(rows), evidence
+
+
+def select_costs(candidates: list[dict]) -> tuple[dict[str, Decimal], str | None, set[int]]:
+    """Pick one value per cost column from extracted candidates (see module doc)."""
+    usable = [
+        (index, item) for index, item in enumerate(candidates)
+        if item.get("template_field") and item.get("operator", "=") in {"=", ">", ">="}
+        and item.get("amount") not in (None, "")
+    ]
+    by_type: dict[str, list[tuple[int, dict]]] = defaultdict(list)
+    for index, item in usable:
+        by_type[item.get("cost_type", "unallocated")].append((index, item))
+
+    values: dict[str, Decimal] = {}
+    used: set[int] = set()
+    other = Decimal("0")
+    parts: list[str] = []
+    for index, item in usable:
+        field = item["template_field"]
+        if field in SPECIFIC_COST_FIELDS and field not in values:
+            same_field = [pair for pair in usable if pair[1]["template_field"] == field]
+            chosen_index, chosen = _pick(same_field)
+            values[field] = Decimal(str(chosen["amount"]))
+            used.add(chosen_index)
+
+    for cost_type in ("notification", "ransom", "restoration", "combined"):
+        if by_type.get(cost_type):
+            chosen_index, chosen = _pick(by_type[cost_type])
+            amount = Decimal(str(chosen["amount"]))
+            other += amount
+            used.add(chosen_index)
+            label = chosen.get("cost_label") or cost_type
+            if cost_type == "combined":
+                label = f"Combined: {chosen.get('phrase')}"
+            parts.append(f"{label} (${amount:,.0f})")
+
+    if by_type.get("unallocated"):
+        chosen_index, chosen = _pick(by_type["unallocated"])
+        total = Decimal(str(chosen["amount"]))
+        itemized = other + sum(
+            (value for key, value in values.items() if key != "business_interruption_cost"),
+            Decimal("0"),
         )
-    )
-    return rows
-
-
-def not_counted_reason(loss, column: str | None) -> str | None:
-    """Why an amount is not added to a cost column (None = it is counted)."""
-    currency = (loss["currency"] or "USD").upper()
-    if loss["amount"] is None:
-        return "no amount"
-    if loss["review_status"] not in {"auto_classified", "confirmed"} or column is None:
-        return "needs review" + (f": {loss['review_reason']}" if loss["review_reason"] else "")
-    if loss["operator"] != "=":
-        return f"bound ({loss['operator']}), not an exact amount"
-    if currency != "USD":
-        return f"in {currency}, not USD"
-    if column == "R" and not loss["regulation"]:
-        return "fine without regulation"
-    return None
-
-
-def normalize_data_types(*values: object) -> str | None:
-    """'SSN, medical records' -> 'PII, PHI'. Order is always PII, PCI, PHI."""
-    found = set()
-    for value in values:
-        if not value:
-            continue
-        for token in re.split(r"[,;/]| and ", str(value)):
-            text = token.strip().casefold()
-            if not text:
-                continue
-            for label, hints in _DATA_TYPE_HINTS:
-                if any(hint in text for hint in hints):
-                    found.add(label)
-                    break
-    ordered = [label for label in ("PII", "PCI", "PHI") if label in found]
-    return ", ".join(ordered) or None
-
-
-# --------------------------------------------------------------------- sheets
-def _write_rows(worksheet, rows: list[dict[str, object]]) -> None:
-    letters = [letter for letter, _ in TEMPLATE_COLUMNS]
-    worksheet.append([f"{letter}. {name}" for letter, name in TEMPLATE_COLUMNS] + list(EXTRA_COLUMNS))
-    for index, row in enumerate(rows, start=2):
-        values = []
-        for letter in letters:
-            if letter == "V":
-                # Same as the Professor's template: computed, blank when nothing is known.
-                values.append(f'=IF(COUNT(M{index}:R{index},T{index})=0,"",SUM(M{index}:R{index},T{index}))')
+        if total > itemized:
+            remainder = total - itemized
+            other += remainder
+            used.add(chosen_index)
+            if itemized:
+                parts.append(f"Unallocated remainder of reported incident costs (${remainder:,.0f} of ${total:,.0f})")
             else:
-                values.append(row.get(letter))
-        values.extend(row.get(name) for name in EXTRA_COLUMNS)
-        worksheet.append(values)
-    _style(worksheet, len(TEMPLATE_COLUMNS))
-    for letter in MONEY_LETTERS | {"AC"}:
-        for cell in worksheet[letter][1:]:
-            cell.number_format = "#,##0"
-    for letter in COUNT_LETTERS:
-        for cell in worksheet[letter][1:]:
-            cell.number_format = "#,##0"
-    for letter, width in (("Y", 75), ("X", 40), ("D", 40), ("L", 22), ("AB", 40), ("AD", 60)):
-        worksheet.column_dimensions[letter].width = width
-    for row in worksheet.iter_rows(min_row=2):
-        for cell in row:
-            cell.alignment = Alignment(wrap_text=cell.column_letter in {"Y", "AD", "X"}, vertical="top")
+                parts.append(f"Incident costs, type not stated (${total:,.0f})")
+
+    if other:
+        values["other_costs"] = other
+    return values, ("; ".join(parts) or None), used
 
 
-def _write_cost_mapping(worksheet, taxonomy: Taxonomy) -> None:
-    worksheet.append(
-        ["Source wording", "Match type", "Template column", "Category", "Subcategory", "Status", "Notes"]
-    )
-    for row in taxonomy.rows:
-        column = (row.get("template_column") or "").strip().upper()
-        worksheet.append(
-            [
-                row.get("source_term"),
-                row.get("match_type") or "exact",
-                f"{column}. {COLUMN_NAMES[column]}" if column else "(review)",
-                row.get("target_category") or None,
-                row.get("target_subcategory") or None,
-                row.get("mapping_status"),
-                row.get("notes") or None,
-            ]
-        )
-    _style(worksheet, 7)
+def _pick(pairs: list[tuple[int, dict]]) -> tuple[int, dict]:
+    actual = [pair for pair in pairs if pair[1].get("amount_type") != "Estimated"] or pairs
+    cumulative = [pair for pair in actual if pair[1].get("cumulative")]
+    if cumulative:
+        latest = max(str(pair[1].get("filed") or "") for pair in cumulative)
+        pool = [pair for pair in cumulative if str(pair[1].get("filed") or "") == latest]
+    else:
+        pool = actual
+    return max(pool, key=lambda pair: Decimal(str(pair[1]["amount"])))
 
 
-def _write_how_to_read(worksheet, filters: FilterRules) -> None:
-    window = (
-        f"{filters.incident_date_from or 'any'} to {filters.incident_date_to or 'any'}"
-        if (filters.incident_date_from or filters.incident_date_to)
-        else "not applied (not confirmed by the Professor yet)"
-    )
-    lines = [
-        ("Sheet", "What it shows"),
-        ("Scrape Template", "Only incidents with Z = Yes. This is the deliverable in the Professor's format."),
-        ("All Incidents", "Every incident in the database, including Z = No / Unknown. Nothing is deleted."),
-        ("Cost Mapping", "How a source's wording (e.g. 'attorney fees') is assigned to a cost column (e.g. N)."),
-        ("", ""),
-        ("Rule", "Detail"),
-        ("Z = Yes", f"Revenue between {filters.revenue_min_usd:,.0f} and {filters.revenue_max_usd:,.0f} USD and a US registered address."),
-        ("Z = No", "At least one filter clearly fails; see Filter Detail."),
-        ("Z = Unknown", "Nothing fails yet, but an input is missing (usually revenue: Stage C1 not done)."),
-        ("Time window", window),
-        ("Cost columns M-T", "Sum of classified, exact USD amounts for this incident. One source amount goes to exactly one column."),
-        ("Mixed wording", "If one amount covers two columns (e.g. 'legal and forensic costs'), it is not split automatically: it waits in review."),
-        ("Fines (R)", "Counted only when the regulation is named in column S."),
-        ("V", "Excel formula: sum of M-R and T; blank when no cost is known (never 0 for unknown)."),
-        ("Not Yet Counted", "Amounts that need review, are bounds ('up to'), are not in USD, or are fines with no regulation."),
-        ("Blank cell", "Unknown. A blank is never the same as 0."),
-    ]
-    for line in lines:
-        worksheet.append(line)
-    for cell in (worksheet["A1"], worksheet["B1"], worksheet["A6"], worksheet["B6"]):
-        cell.font = Font(bold=True)
-    worksheet.column_dimensions["A"].width = 20
-    worksheet.column_dimensions["B"].width = 110
+def _newest_first_within_groups(rows: list[dict]) -> list[dict]:
+    groups: dict[int, list[dict]] = defaultdict(list)
+    for row in rows:
+        groups[_FILTER_ORDER.get(str(row.get("meets_scraper_filters")), 3)].append(row)
+    ordered = []
+    for key in sorted(groups):
+        ordered.extend(sorted(groups[key], key=lambda row: str(row.get("incident_date") or ""), reverse=True))
+    return ordered
 
 
-def _style(worksheet, template_width: int) -> None:
-    worksheet.freeze_panes = "B2"
-    worksheet.auto_filter.ref = worksheet.dimensions
-    for index, cell in enumerate(worksheet[1], start=1):
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="1F4E78" if index <= template_width else "7F7F7F")
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
-        worksheet.column_dimensions[get_column_letter(index)].width = 18
-    worksheet.column_dimensions["A"].width = 32
-
-
-# -------------------------------------------------------------------- helpers
-def _add_unique(items: list[str], value: object) -> None:
-    if value and value not in items:
-        items.append(str(value))
-
-
-def _text(value: object) -> str | None:
-    if value in (None, ""):
-        return None
-    if isinstance(value, (list, dict)):
-        return json.dumps(value, ensure_ascii=False)
-    return str(value)
-
-
-def _number(value: object):
-    if value in (None, ""):
-        return None
+def export_template(database_path: str | Path, output_dir: str | Path) -> list[Path]:
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database_path)
     try:
-        number = Decimal(str(value).replace(",", "").replace("$", ""))
-    except Exception:
+        rows, evidence = build_template(connection)
+    finally:
+        connection.close()
+
+    csv_path = output / "cyber_incident_template.csv"
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([header for _, header, _ in TEMPLATE_COLUMNS])
+        for row in rows:
+            writer.writerow([_csv_value(row.get(key)) for key in TEMPLATE_KEYS])
+
+    evidence_path = output / "incident_cost_evidence.csv"
+    with evidence_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=EVIDENCE_COLUMNS)
+        writer.writeheader()
+        writer.writerows(evidence)
+
+    xlsx_path = output / "cyber_incident_template.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Incidents"
+    sheet.append([header for _, header, _ in TEMPLATE_COLUMNS])
+    for row in rows:
+        sheet.append([_xlsx_value(key, row.get(key)) for key in TEMPLATE_KEYS])
+    evidence_sheet = workbook.create_sheet("Cost Evidence")
+    evidence_sheet.append(list(EVIDENCE_COLUMNS))
+    for item in evidence:
+        evidence_sheet.append([_xlsx_value("amount" if key == "Amount" else key, item.get(key)) for key in EVIDENCE_COLUMNS])
+    for worksheet in (sheet, evidence_sheet):
+        for cell in worksheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="1F4E78")
+        worksheet.freeze_panes = "B2"
+        for column in worksheet.columns:
+            worksheet.column_dimensions[column[0].column_letter].width = 22
+    for row in sheet.iter_rows(min_row=2):
+        for cell in row:
+            if TEMPLATE_KEYS[cell.column - 1] in NUMERIC_KEYS and isinstance(cell.value, (int, float)):
+                cell.number_format = "#,##0"
+    workbook.save(xlsx_path)
+    return [csv_path, evidence_path, xlsx_path]
+
+
+def _csv_value(value: object) -> object:
+    if value is None:
+        return ""
+    if isinstance(value, Decimal):
+        return format(value.quantize(Decimal("1")) if value == value.to_integral() else value, "f")
+    return value
+
+
+def _xlsx_value(key: str, value: object) -> object:
+    if value in (None, ""):
         return None
-    return int(number) if number == number.to_integral_value() else number
-
-
-def _max_affected(incident_sources) -> int | None:
-    counts = [source["individuals_affected"] for source in incident_sources if source["individuals_affected"]]
-    return max(counts) if counts else None
-
-
-def _stored_types(features) -> str | None:
-    explicit = normalize_data_types(features.get("records_stored_types"))
-    if explicit:
-        return explicit
-    labels = [
-        label
-        for label, key in (("PII", "pii_records"), ("PCI", "pci_records"), ("PHI", "phi_records"))
-        if _number(features.get(key))
-    ]
-    return ", ".join(labels) or None
+    if key in NUMERIC_KEYS or key == "amount":
+        try:
+            number = Decimal(str(value))
+        except Exception:
+            return value
+        return int(number) if number == number.to_integral() else float(number)
+    return value

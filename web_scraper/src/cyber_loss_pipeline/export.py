@@ -14,6 +14,7 @@ from .filters import FilterRules
 from .taxonomy import Taxonomy
 from .template_export import export_incident_template
 from .feature_schema import COMPANY_FEATURE_COLUMNS, COMPANY_FEATURE_KEYS
+from .template_export import export_template
 
 LOSS_OBSERVATION_COLUMNS = (
     "Observation ID",
@@ -99,6 +100,7 @@ def export_all(
     exported.append(_export_company_features_csv(connection, output / "company_features.csv"))
     exported.append(_export_model_wide(connection, output / "model_input_wide.csv", taxonomy))
     connection.close()
+    exported.extend(export_template(database_path, output))
     return exported
 
 
