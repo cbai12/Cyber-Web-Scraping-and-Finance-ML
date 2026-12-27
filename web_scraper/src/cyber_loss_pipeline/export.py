@@ -10,7 +10,9 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
+from .filters import FilterRules
 from .taxonomy import Taxonomy
+from .template_export import export_incident_template
 from .feature_schema import COMPANY_FEATURE_COLUMNS, COMPANY_FEATURE_KEYS
 from .template_export import export_template
 
@@ -23,6 +25,7 @@ LOSS_OBSERVATION_COLUMNS = (
     "Period Start",
     "Period End",
     "Target Field",
+    "Template Column",
     "Observed Term",
     "Amount",
     "Currency",
@@ -32,6 +35,7 @@ LOSS_OBSERVATION_COLUMNS = (
     "Current Snapshot?",
     "Model Ready?",
     "Classification Confidence",
+    "Regulation",
     "Evidence Summary",
     "Source URL",
     "Source Location",
@@ -43,6 +47,7 @@ def export_all(
     database_path: str | Path,
     output_dir: str | Path,
     taxonomy_path: str | Path,
+    filters_path: str | Path | None = None,
 ) -> list[Path]:
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
@@ -80,11 +85,19 @@ def export_all(
             """,
         ),
     ]
+    taxonomy = Taxonomy.from_csv(taxonomy_path)
     exported.append(
-        _export_loss_observations_xlsx(connection, output / "loss_observations.xlsx")
+        export_incident_template(
+            connection,
+            output / "incident_template.xlsx",
+            taxonomy,
+            FilterRules.from_toml(filters_path),
+        )
+    )
+    exported.append(
+        _export_loss_observations_xlsx(connection, output / "loss_observations.xlsx", taxonomy)
     )
     exported.append(_export_company_features_csv(connection, output / "company_features.csv"))
-    taxonomy = Taxonomy.from_csv(taxonomy_path)
     exported.append(_export_model_wide(connection, output / "model_input_wide.csv", taxonomy))
     connection.close()
     exported.extend(export_template(database_path, output))
@@ -101,12 +114,15 @@ def _export_query(connection: sqlite3.Connection, path: Path, query: str) -> Pat
     return path
 
 
-def _export_loss_observations_xlsx(connection: sqlite3.Connection, path: Path) -> Path:
+def _export_loss_observations_xlsx(
+    connection: sqlite3.Connection, path: Path, taxonomy: Taxonomy
+) -> Path:
     rows = connection.execute(
         """
         SELECT l.observation_id, l.incident_id, i.company_name, i.event,
                l.observation_date, l.period_start, l.period_end,
                COALESCE(l.category, 'Unallocated Cyber Loss') AS target_field,
+               l.category, l.subcategory, l.regulation,
                l.reported_term, l.amount, l.currency, l.operator, l.amount_type,
                l.cumulative, l.current_snapshot, l.model_ready,
                l.classification_confidence, l.evidence_text, s.source_url,
@@ -133,6 +149,7 @@ def _export_loss_observations_xlsx(connection: sqlite3.Connection, path: Path) -
                 row["period_start"],
                 row["period_end"],
                 row["target_field"],
+                taxonomy.template_column(row["category"], row["subcategory"]),
                 row["reported_term"],
                 amount,
                 row["currency"],
@@ -142,6 +159,7 @@ def _export_loss_observations_xlsx(connection: sqlite3.Connection, path: Path) -
                 _yes_no(row["current_snapshot"]),
                 _yes_no(row["model_ready"]),
                 row["classification_confidence"],
+                row["regulation"],
                 row["evidence_text"],
                 row["source_url"],
                 row["evidence_locator"],
@@ -171,7 +189,7 @@ def _export_company_features_csv(connection: sqlite3.Connection, path: Path) -> 
             SELECT company_features.*,
                    ROW_NUMBER() OVER (
                        PARTITION BY company_key
-                       ORDER BY as_of_date DESC, retrieved_at DESC
+                       ORDER BY as_of_date DESC, retrieved_at DESC, company_features.rowid DESC
                    ) AS row_number
             FROM company_features
         )
@@ -262,7 +280,7 @@ def _export_model_wide(
                 SELECT company_features.*,
                        ROW_NUMBER() OVER (
                            PARTITION BY company_key
-                           ORDER BY as_of_date DESC, retrieved_at DESC
+                           ORDER BY as_of_date DESC, retrieved_at DESC, company_features.rowid DESC
                        ) AS row_number
                 FROM company_features
             )
